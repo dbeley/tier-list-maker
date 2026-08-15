@@ -9,6 +9,10 @@
   let tierListEl = $state(null)
   let exporting = $state(false)
 
+  function handleItemDrop(itemId, targetId, targetType) {
+    store.moveItem(itemId, targetId)
+  }
+
   async function exportToImage() {
     if (!tierListEl || exporting) return
     exporting = true
@@ -64,7 +68,7 @@
   <main class="app-main">
     <aside class="sidebar">
       <ImageSearch />
-      <UnrankedPool />
+      <UnrankedPool onDrop={handleItemDrop} />
     </aside>
 
     <section class="tier-list-area" bind:this={tierListEl}>
@@ -73,6 +77,7 @@
           <TierRow
             {tier}
             onRemoveItem={(id) => store.removeItem(id)}
+            onDrop={handleItemDrop}
           />
         {/each}
       </div>

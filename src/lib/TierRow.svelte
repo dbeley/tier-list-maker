@@ -1,10 +1,28 @@
 <script>
+  import { onMount, onDestroy } from 'svelte'
   import TierItem from './TierItem.svelte'
   import { store } from './stores.svelte.js'
+  import { registerZone, unregisterZone } from './dropZoneRegistry.js'
 
-  let { tier, onRemoveItem } = $props()
+  let { tier, onRemoveItem, onDrop } = $props()
 
   let isDragOver = $state(false)
+  let rowEl = $state(null)
+
+  onMount(() => {
+    registerZone(tier.id, rowEl, 'tier')
+  })
+
+  onDestroy(() => {
+    unregisterZone(tier.id)
+  })
+
+  $effect(() => {
+    if (rowEl) {
+      registerZone(tier.id, rowEl, 'tier')
+      return () => unregisterZone(tier.id)
+    }
+  })
 
   function handleDragOver(e) {
     e.preventDefault()
@@ -28,8 +46,10 @@
 
 <!-- svelte-ignore a11y_no_static_element_interactions -->
 <div
+  bind:this={rowEl}
   class="tier-row"
   class:drag-over={isDragOver}
+  data-drop-id={tier.id}
   ondragover={handleDragOver}
   ondragleave={handleDragLeave}
   ondrop={handleDrop}
@@ -40,7 +60,11 @@
   </div>
   <div class="tier-items">
     {#each tier.items as item (item.id)}
-      <TierItem {item} onRemove={onRemoveItem} />
+      <TierItem
+        {item}
+        onRemove={onRemoveItem}
+        {onDrop}
+      />
     {/each}
     {#if tier.items.length === 0}
       <div class="tier-empty">Drop items here</div>
@@ -99,5 +123,17 @@
     font-style: italic;
     opacity: 0.5;
     padding: 0 8px;
+  }
+
+  /* Touch drag highlight */
+  :global(.touch-drop-target) {
+    background: rgba(99, 102, 241, 0.15) !important;
+    outline: 2px dashed var(--accent);
+    outline-offset: -2px;
+  }
+
+  :global(.touch-clone) {
+    touch-action: none;
+    -webkit-touch-callout: none;
   }
 </style>

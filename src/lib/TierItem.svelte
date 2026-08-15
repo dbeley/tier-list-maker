@@ -1,9 +1,11 @@
 <script>
-  import { store } from './stores.svelte.js'
+  import { initTouchDrag } from './touchDrag.js'
+  import { getDropTargets } from './dropZoneRegistry.js'
 
-  let { item, onDragStart, onRemove } = $props()
+  let { item, onDragStart, onRemove, onDrop } = $props()
 
   let isDragging = $state(false)
+  let itemEl = $state(null)
 
   function handleDragStart(e) {
     isDragging = true
@@ -15,9 +17,24 @@
   function handleDragEnd() {
     isDragging = false
   }
+
+  // Set up touch drag when element mounts
+  $effect(() => {
+    if (!itemEl) return
+    const destroy = initTouchDrag({
+      element: itemEl,
+      getItemId: () => item.id,
+      getDropTargets,
+      onDrop: (itemId, targetId, targetType) => {
+        onDrop?.(itemId, targetId, targetType)
+      },
+    })
+    return destroy
+  })
 </script>
 
 <div
+  bind:this={itemEl}
   class="tier-item"
   class:dragging={isDragging}
   draggable="true"
@@ -62,6 +79,8 @@
     overflow: hidden;
     transition: transform 0.15s, box-shadow 0.15s, opacity 0.15s;
     user-select: none;
+    -webkit-user-select: none;
+    touch-action: none;
   }
 
   .tier-item:hover {
@@ -83,6 +102,7 @@
     width: 100%;
     height: 60px;
     object-fit: cover;
+    pointer-events: none;
   }
 
   .tier-item-placeholder {
@@ -93,6 +113,7 @@
     justify-content: center;
     background: var(--surface-3);
     color: var(--text-muted);
+    pointer-events: none;
   }
 
   .tier-item-name {
@@ -104,19 +125,20 @@
     white-space: nowrap;
     width: 100%;
     color: var(--text);
+    pointer-events: none;
   }
 
   .tier-item-remove {
     position: absolute;
     top: 2px;
     right: 2px;
-    width: 16px;
-    height: 16px;
+    width: 18px;
+    height: 18px;
     border: none;
     border-radius: 50%;
     background: rgba(0,0,0,0.6);
     color: white;
-    font-size: 10px;
+    font-size: 12px;
     line-height: 1;
     cursor: pointer;
     opacity: 0;
@@ -125,6 +147,7 @@
     align-items: center;
     justify-content: center;
     padding: 0;
+    z-index: 5;
   }
 
   .tier-item:hover .tier-item-remove {
@@ -133,5 +156,12 @@
 
   .tier-item-remove:hover {
     background: var(--danger);
+  }
+
+  /* Mobile: always show remove button */
+  @media (hover: none) and (pointer: coarse) {
+    .tier-item-remove {
+      opacity: 1;
+    }
   }
 </style>

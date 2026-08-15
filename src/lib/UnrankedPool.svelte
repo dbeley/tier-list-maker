@@ -1,8 +1,28 @@
 <script>
+  import { onMount, onDestroy } from 'svelte'
   import TierItem from './TierItem.svelte'
   import { store } from './stores.svelte.js'
+  import { registerZone, unregisterZone } from './dropZoneRegistry.js'
+
+  let { onDrop } = $props()
 
   let isDragOver = $state(false)
+  let poolEl = $state(null)
+
+  onMount(() => {
+    registerZone('unranked', poolEl, 'unranked')
+  })
+
+  onDestroy(() => {
+    unregisterZone('unranked')
+  })
+
+  $effect(() => {
+    if (poolEl) {
+      registerZone('unranked', poolEl, 'unranked')
+      return () => unregisterZone('unranked')
+    }
+  })
 
   function handleDragOver(e) {
     e.preventDefault()
@@ -26,8 +46,10 @@
 
 <!-- svelte-ignore a11y_no_static_element_interactions -->
 <div
+  bind:this={poolEl}
   class="unranked-pool"
   class:drag-over={isDragOver}
+  data-drop-id="unranked"
   ondragover={handleDragOver}
   ondragleave={handleDragLeave}
   ondrop={handleDrop}
@@ -38,7 +60,11 @@
   </div>
   <div class="pool-items">
     {#each store.unranked as item (item.id)}
-      <TierItem {item} onRemove={(id) => store.removeItem(id)} />
+      <TierItem
+        {item}
+        onRemove={(id) => store.removeItem(id)}
+        {onDrop}
+      />
     {/each}
     {#if store.unranked.length === 0}
       <div class="pool-empty">
