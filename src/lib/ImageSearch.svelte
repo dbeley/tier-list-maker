@@ -1,5 +1,5 @@
 <script>
-  import { addItem } from './stores.svelte.js'
+  import { store } from './stores.svelte.js'
 
   let query = $state('')
   let results = $state([])
@@ -7,90 +7,13 @@
   let error = $state('')
   let searchTimeout = null
 
-  // DuckDuckGo image search via lite endpoint
-  async function searchDuckDuckGo(searchQuery) {
-    const url = `https://lite.duckduckgo.com/lite/?q=${encodeURIComponent(searchQuery)}&kl=wt-wt&iar=images&iax=images&ia=images`
-
-    // Try using a CORS proxy
-    const proxyUrl = `https://api.allorigins.win/raw?url=${encodeURIComponent(url)}`
-
-    const resp = await fetch(proxyUrl, {
-      headers: { 'Accept': 'text/html' }
-    })
-
-    if (!resp.ok) throw new Error('Search failed')
-
-    const html = await resp.text()
-
-    // Parse image results from DuckDuckGo HTML
-    const parser = new DOMParser()
-    const doc = parser.parseFromString(html, 'text/html')
-
-    const imageResults = []
-    // DuckDuckGo lite has image results in specific elements
-    const imgs = doc.querySelectorAll('img[src*="external-content"]')
-    imgs.forEach(img => {
-      const src = img.getAttribute('src')
-      if (src && src.startsWith('http')) {
-        imageResults.push({
-          name: query,
-          thumbnail: src,
-          imageUrl: src,
-        })
-      }
-    })
-
-    return imageResults
-  }
-
-  // Wikimedia Commons search (reliable fallback)
-  async function searchWikimedia(searchQuery) {
-    const url = `https://commons.wikimedia.org/w/api.php?action=query&list=search&srsearch=${encodeURIComponent(searchQuery)}&srnamespace=6&format=json&srlimit=20&origin=*`
-
-    const resp = await fetch(url)
-    if (!resp.ok) throw new Error('Wikimedia search failed')
-
-    const data = await resp.json()
-    const results = []
-
-    for (const item of (data.query?.search || []).slice(0, 16)) {
-      const title = item.title.replace('File:', '')
-      // Get thumbnail via imageinfo API
-      try {
-        const infoUrl = `https://commons.wikimedia.org/w/api.php?action=query&titles=File:${encodeURIComponent(title)}&prop=imageinfo&iiprop=url|thumbnail&iiurlwidth=200&format=json&origin=*`
-        const infoResp = await fetch(infoUrl)
-        const infoData = await infoResp.json()
-        const pages = infoData.query?.pages || {}
-        const page = Object.values(pages)[0]
-        const imageInfo = page?.imageinfo?.[0]
-
-        if (imageInfo) {
-          results.push({
-            name: title.replace(/\.[^.]+$/, '').replace(/_/g, ' ').substring(0, 40),
-            thumbnail: imageInfo.thumburl || imageInfo.url,
-            imageUrl: imageInfo.url,
-          })
-        }
-      } catch {
-        // Skip this item if thumbnail fetch fails
-      }
-    }
-
-    return results
-  }
-
   // Openverse API search (CC-licensed images)
   async function searchOpenverse(searchQuery) {
     const url = `https://api.openverse.org/v1/images/?q=${encodeURIComponent(searchQuery)}&page_size=20`
-
     const resp = await fetch(url, {
-      headers: {
-        'Accept': 'application/json',
-      }
+      headers: { 'Accept': 'application/json' }
     })
-
     if (!resp.ok) throw new Error('Openverse search failed')
-
     const data = await resp.json()
     return (data.results || []).map(item => ({
       name: item.title?.substring(0, 40) || searchQuery,
@@ -99,31 +22,47 @@
     }))
   }
 
+  // Wikimedia Commons search (reliable fallback)
+  async function searchWikimedia(searchQuery) {
+    const url = `https://commons.wikimedia.org/w/api.php?action=query&list=search&srsearch=${encodeURIComponent(searchQuery)}&srnamespace=6&format=json&srlimit=20&origin=*`
+    const resp = await fetch(url)
+    if (!resp.ok) throw new Error('Wikimedia search failed')
+    const data = await resp.json()
+    const out = []
+    for (const item of (data.query?.search || []).slice(0, 16)) {
+      const title = item.title.replace('File:', '')
+      try {
+        const infoUrl = `https://commons.wikimedia.org/w/api.php?action=query&titles=File:${encodeURIComponent(title)}&prop=imageinfo&iiprop=url|thumbnail&iiurlwidth=200&format=json&origin=*`
+        const infoResp = await fetch(infoUrl)
+        const infoData = await infoResp.json()
+        const pages = infoData.query?.pages || {}
+        const page = Object.values(pages)[0]
+        const imageInfo = page?.imageinfo?.[0]
+        if (imageInfo) {
+          out.push({
+            name: title.replace(/\.[^.]+$/, '').replace(/_/g, ' ').substring(0, 40),
+            thumbnail: imageInfo.thumburl || imageInfo.url,
+            imageUrl: imageInfo.url,
+          })
+        }
+      } catch { /* skip */ }
+    }
+    return out
+  }
+
   async function doSearch() {
     const q = query.trim()
-    if (!q) {
-      results = []
-      return
-    }
-
+    if (!q) { results = []; return }
     loading = true
     error = ''
-
     try {
-      // Try Openverse first (most reliable, CC images)
       results = await searchOpenverse(q)
-    } catch (e1) {
+    } catch {
       try {
-        // Fallback to Wikimedia Commons
         results = await searchWikimedia(q)
-      } catch (e2) {
-        try {
-          // Last resort: DuckDuckGo via proxy
-          results = await searchDuckDuckGo(q)
-        } catch (e3) {
-          error = 'Image search unavailable. Try a different query.'
-          results = []
-        }
+      } catch {
+        error = 'Image search unavailable. Try a different query.'
+        results = []
       }
     } finally {
       loading = false
@@ -144,7 +83,7 @@
   }
 
   function addResult(result) {
-    addItem({
+    store.addItem({
       name: result.name,
       imageUrl: result.imageUrl,
       thumbnail: result.thumbnail,
@@ -154,7 +93,7 @@
   function addCustomItem() {
     const name = query.trim()
     if (!name) return
-    addItem({ name })
+    store.addItem({ name })
     query = ''
     results = []
   }
@@ -194,14 +133,9 @@
 
   {#if results.length > 0}
     <div class="search-results">
-      {#each results as result, i}
+      {#each results as result}
         <button class="result-item" onclick={() => addResult(result)} title="Click to add: {result.name}">
-          <img
-            src={result.thumbnail}
-            alt={result.name}
-            loading="lazy"
-            class="result-img"
-          />
+          <img src={result.thumbnail} alt={result.name} loading="lazy" class="result-img" />
           <span class="result-name">{result.name}</span>
         </button>
       {/each}

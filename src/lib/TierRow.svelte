@@ -1,7 +1,8 @@
 <script>
   import TierItem from './TierItem.svelte'
+  import { store } from './stores.svelte.js'
 
-  let { tier, onMoveItem, onRemoveItem } = $props()
+  let { tier, onRemoveItem } = $props()
 
   let isDragOver = $state(false)
 
@@ -20,7 +21,7 @@
     isDragOver = false
     const itemId = e.dataTransfer.getData('text/plain')
     if (itemId) {
-      onMoveItem(itemId, tier.id)
+      store.moveItem(itemId, tier.id)
     }
   }
 </script>

@@ -1,6 +1,6 @@
 <script>
   import TierItem from './TierItem.svelte'
-  import { unranked, moveItem, removeItem } from './stores.svelte.js'
+  import { store } from './stores.svelte.js'
 
   let isDragOver = $state(false)
 
@@ -19,7 +19,7 @@
     isDragOver = false
     const itemId = e.dataTransfer.getData('text/plain')
     if (itemId) {
-      moveItem(itemId, 'unranked')
+      store.moveItem(itemId, 'unranked')
     }
   }
 </script>
@@ -34,13 +34,13 @@
 >
   <div class="pool-header">
     <h3>Unranked Items</h3>
-    <span class="pool-count">{unranked.length}</span>
+    <span class="pool-count">{store.unranked.length}</span>
   </div>
   <div class="pool-items">
-    {#each unranked as item (item.id)}
-      <TierItem {item} onRemove={removeItem} />
+    {#each store.unranked as item (item.id)}
+      <TierItem {item} onRemove={(id) => store.removeItem(id)} />
     {/each}
-    {#if unranked.length === 0}
+    {#if store.unranked.length === 0}
       <div class="pool-empty">
         Search for images above or type item names to add them here.
         Then drag them into the tier rows below.

@@ -1,5 +1,5 @@
-// Tier list state management using Svelte 5 runes
-// Persists to localStorage
+// Tier list state management — Svelte 5 runes
+// Uses a class-based store for reliable reactivity
 
 const STORAGE_KEY = 'tier-list-maker-data'
 
@@ -22,9 +22,9 @@ function loadFromStorage() {
     if (data) {
       const parsed = JSON.parse(data)
       return {
-        tiers: parsed.tiers || DEFAULT_TIERS,
-        unranked: parsed.unranked || [],
-        title: parsed.title || 'My Tier List',
+        tiers: parsed.tiers || null,
+        unranked: parsed.unranked || null,
+        title: parsed.title || null,
       }
     }
   } catch (e) {
@@ -33,157 +33,179 @@ function loadFromStorage() {
   return null
 }
 
-function saveToStorage(data) {
-  try {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(data))
-  } catch (e) {
-    console.warn('Failed to save to localStorage:', e)
+class TierListStore {
+  tiers = $state([])
+  unranked = $state([])
+  title = $state('My Tier List')
+  #saveTimeout = null
+
+  constructor() {
+    const saved = loadFromStorage()
+    this.tiers = saved?.tiers || DEFAULT_TIERS.map(t => ({ ...t, items: [] }))
+    this.unranked = saved?.unranked || []
+    this.title = saved?.title || 'My Tier List'
   }
-}
 
-const saved = loadFromStorage()
-
-export const tiers = $state(saved?.tiers || DEFAULT_TIERS.map(t => ({ ...t, items: [] })))
-export const unranked = $state(saved?.unranked || [])
-export const title = $state(saved?.title || 'My Tier List')
-
-// Auto-persist on changes
-$effect(() => {
-  saveToStorage({ tiers, unranked, title })
-})
-
-export function addItem(item) {
-  unranked.push({
-    id: generateId(),
-    name: item.name,
-    imageUrl: item.imageUrl || null,
-    thumbnail: item.thumbnail || null,
-  })
-}
-
-export function removeItem(itemId) {
-  // Remove from unranked
-  const idx = unranked.findIndex(i => i.id === itemId)
-  if (idx !== -1) {
-    unranked.splice(idx, 1)
-    return
+  #scheduleSave() {
+    clearTimeout(this.#saveTimeout)
+    this.#saveTimeout = setTimeout(() => this.#save(), 300)
   }
-  // Remove from tiers
-  for (const tier of tiers) {
-    const ti = tier.items.findIndex(i => i.id === itemId)
-    if (ti !== -1) {
-      tier.items.splice(ti, 1)
+
+  #save() {
+    try {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify({
+        tiers: this.tiers.map(t => ({
+          id: t.id,
+          name: t.name,
+          color: t.color,
+          items: t.items,
+        })),
+        unranked: this.unranked.map(i => ({
+          id: i.id,
+          name: i.name,
+          imageUrl: i.imageUrl || null,
+          thumbnail: i.thumbnail || null,
+        })),
+        title: this.title,
+      }))
+    } catch (e) {
+      console.warn('Failed to save to localStorage:', e)
+    }
+  }
+
+  addItem(item) {
+    this.unranked.push({
+      id: generateId(),
+      name: item.name,
+      imageUrl: item.imageUrl || null,
+      thumbnail: item.thumbnail || null,
+    })
+    this.#scheduleSave()
+  }
+
+  removeItem(itemId) {
+    const idx = this.unranked.findIndex(i => i.id === itemId)
+    if (idx !== -1) {
+      this.unranked.splice(idx, 1)
+      this.#scheduleSave()
       return
     }
-  }
-}
-
-export function moveItem(itemId, targetTierId, targetIndex) {
-  // Find and remove from current location
-  let item = null
-  let sourceIdx = -1
-
-  // Check unranked
-  sourceIdx = unranked.findIndex(i => i.id === itemId)
-  if (sourceIdx !== -1) {
-    item = unranked.splice(sourceIdx, 1)[0]
-  }
-
-  // Check tiers
-  if (!item) {
-    for (const tier of tiers) {
-      sourceIdx = tier.items.findIndex(i => i.id === itemId)
-      if (sourceIdx !== -1) {
-        item = tier.items.splice(sourceIdx, 1)[0]
-        break
+    for (const tier of this.tiers) {
+      const ti = tier.items.findIndex(i => i.id === itemId)
+      if (ti !== -1) {
+        tier.items.splice(ti, 1)
+        this.#scheduleSave()
+        return
       }
     }
   }
 
-  if (!item) return
+  moveItem(itemId, targetTierId, targetIndex) {
+    let item = null
 
-  // Insert at target
-  if (targetTierId === 'unranked') {
-    if (targetIndex !== undefined && targetIndex >= 0) {
-      unranked.splice(targetIndex, 0, item)
-    } else {
-      unranked.push(item)
+    const uidx = this.unranked.findIndex(i => i.id === itemId)
+    if (uidx !== -1) {
+      item = this.unranked.splice(uidx, 1)[0]
     }
-  } else {
-    const tier = tiers.find(t => t.id === targetTierId)
-    if (tier) {
+
+    if (!item) {
+      for (const tier of this.tiers) {
+        const ti = tier.items.findIndex(i => i.id === itemId)
+        if (ti !== -1) {
+          item = tier.items.splice(ti, 1)[0]
+          break
+        }
+      }
+    }
+
+    if (!item) return
+
+    if (targetTierId === 'unranked') {
       if (targetIndex !== undefined && targetIndex >= 0) {
-        tier.items.splice(targetIndex, 0, item)
+        this.unranked.splice(targetIndex, 0, item)
       } else {
-        tier.items.push(item)
+        this.unranked.push(item)
+      }
+    } else {
+      const tier = this.tiers.find(t => t.id === targetTierId)
+      if (tier) {
+        if (targetIndex !== undefined && targetIndex >= 0) {
+          tier.items.splice(targetIndex, 0, item)
+        } else {
+          tier.items.push(item)
+        }
       }
     }
+
+    this.#scheduleSave()
+  }
+
+  addTier(name, color) {
+    const id = generateId()
+    this.tiers.push({ id, name, color, items: [] })
+    this.#scheduleSave()
+    return id
+  }
+
+  removeTier(tierId) {
+    const idx = this.tiers.findIndex(t => t.id === tierId)
+    if (idx !== -1) {
+      const tier = this.tiers[idx]
+      for (const item of tier.items) {
+        this.unranked.push(item)
+      }
+      this.tiers.splice(idx, 1)
+      this.#scheduleSave()
+    }
+  }
+
+  updateTier(tierId, updates) {
+    const tier = this.tiers.find(t => t.id === tierId)
+    if (tier) {
+      Object.assign(tier, updates)
+      this.#scheduleSave()
+    }
+  }
+
+  resetAll() {
+    this.tiers = DEFAULT_TIERS.map(t => ({ ...t, items: [] }))
+    this.unranked = []
+    this.title = 'My Tier List'
+    this.#save()
+  }
+
+  importData(jsonStr) {
+    try {
+      const data = JSON.parse(jsonStr)
+      if (data.tiers) this.tiers = data.tiers
+      if (data.unranked) this.unranked = data.unranked
+      if (data.title) this.title = data.title
+      this.#save()
+      return true
+    } catch (e) {
+      console.error('Import failed:', e)
+      return false
+    }
+  }
+
+  exportData() {
+    return JSON.stringify({
+      tiers: this.tiers.map(t => ({
+        id: t.id,
+        name: t.name,
+        color: t.color,
+        items: t.items,
+      })),
+      unranked: this.unranked.map(i => ({
+        id: i.id,
+        name: i.name,
+        imageUrl: i.imageUrl || null,
+        thumbnail: i.thumbnail || null,
+      })),
+      title: this.title,
+      version: 1,
+    }, null, 2)
   }
 }
 
-export function addTier(name, color) {
-  const id = generateId()
-  tiers.push({ id, name, color, items: [] })
-  return id
-}
-
-export function removeTier(tierId) {
-  const idx = tiers.findIndex(t => t.id === tierId)
-  if (idx !== -1) {
-    // Move items back to unranked
-    const tier = tiers[idx]
-    for (const item of tier.items) {
-      unranked.push(item)
-    }
-    tiers.splice(idx, 1)
-  }
-}
-
-export function updateTier(tierId, updates) {
-  const tier = tiers.find(t => t.id === tierId)
-  if (tier) {
-    Object.assign(tier, updates)
-  }
-}
-
-export function resetAll() {
-  tiers.length = 0
-  DEFAULT_TIERS.forEach(t => tiers.push({ ...t, items: [] }))
-  unranked.length = 0
-  title.value = 'My Tier List'
-}
-
-export function importData(jsonStr) {
-  try {
-    const data = JSON.parse(jsonStr)
-    if (data.tiers) {
-      tiers.length = 0
-      data.tiers.forEach(t => tiers.push(t))
-    }
-    if (data.unranked) {
-      unranked.length = 0
-      data.unranked.forEach(i => unranked.push(i))
-    }
-    if (data.title) {
-      title.value = data.title
-    }
-    return true
-  } catch (e) {
-    console.error('Import failed:', e)
-    return false
-  }
-}
-
-export function exportData() {
-  return JSON.stringify({
-    tiers: tiers.map(t => ({
-      id: t.id,
-      name: t.name,
-      color: t.color,
-      items: t.items,
-    })),
-    unranked: [...unranked],
-    title: title,
-    version: 1,
-  }, null, 2)
-}
+export const store = new TierListStore()

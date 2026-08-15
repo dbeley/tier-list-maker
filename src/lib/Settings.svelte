@@ -1,41 +1,33 @@
 <script>
-  import { tiers, addTier, removeTier, updateTier, title, resetAll, exportData, importData } from './stores.svelte.js'
+  import { store } from './stores.svelte.js'
 
   let isOpen = $state(false)
   let newTierName = $state('')
   let newTierColor = $state('#888888')
   let importJson = $state('')
   let showImport = $state(false)
-  let showExport = $state(false)
-
-  const PRESET_COLORS = [
-    '#ff4444', '#ff7744', '#ffaa44', '#ffdd44',
-    '#aaff44', '#44dd44', '#44ddaa', '#44aaff',
-    '#4477ff', '#7744ff', '#cc44ff', '#ff44cc',
-    '#ff6688', '#88ff66', '#6688ff', '#ffaa88',
-  ]
 
   function handleAddTier() {
     if (newTierName.trim()) {
-      addTier(newTierName.trim(), newTierColor)
+      store.addTier(newTierName.trim(), newTierColor)
       newTierName = ''
       newTierColor = '#888888'
     }
   }
 
   function handleExport() {
-    const data = exportData()
+    const data = store.exportData()
     const blob = new Blob([data], { type: 'application/json' })
     const url = URL.createObjectURL(blob)
     const a = document.createElement('a')
     a.href = url
-    a.download = `${title.replace(/[^a-z0-9]/gi, '_').toLowerCase()}_tierlist.json`
+    a.download = `${store.title.replace(/[^a-z0-9]/gi, '_').toLowerCase()}_tierlist.json`
     a.click()
     URL.revokeObjectURL(url)
   }
 
   function handleImport() {
-    if (importData(importJson)) {
+    if (store.importData(importJson)) {
       importJson = ''
       showImport = false
     } else {
@@ -68,8 +60,8 @@
       <h4>List Title</h4>
       <input
         type="text"
-        value={title}
-        oninput={(e) => title.value = e.target.value}
+        value={store.title}
+        oninput={(e) => store.title = e.target.value}
         class="settings-input"
         placeholder="My Tier List"
       />
@@ -78,22 +70,22 @@
     <div class="settings-section">
       <h4>Tiers</h4>
       <div class="tier-list-editor">
-        {#each tiers as tier, i}
+        {#each store.tiers as tier (tier.id)}
           <div class="tier-editor-row">
             <input
               type="color"
               value={tier.color}
-              oninput={(e) => updateTier(tier.id, { color: e.target.value })}
+              oninput={(e) => store.updateTier(tier.id, { color: e.target.value })}
               class="tier-color-input"
             />
             <input
               type="text"
               value={tier.name}
-              oninput={(e) => updateTier(tier.id, { name: e.target.value })}
+              oninput={(e) => store.updateTier(tier.id, { name: e.target.value })}
               class="tier-name-input"
               placeholder="Tier name"
             />
-            <button class="tier-remove-btn" onclick={() => removeTier(tier.id)} title="Remove tier">×</button>
+            <button class="tier-remove-btn" onclick={() => store.removeTier(tier.id)} title="Remove tier">×</button>
           </div>
         {/each}
       </div>
@@ -127,7 +119,7 @@
           Import JSON
         </button>
         <button class="btn btn-danger" onclick={() => {
-          if (confirm('Reset all tiers and items? This cannot be undone.')) resetAll()
+          if (confirm('Reset all tiers and items? This cannot be undone.')) store.resetAll()
         }}>
           Reset All
         </button>

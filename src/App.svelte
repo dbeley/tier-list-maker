@@ -1,6 +1,6 @@
 <script>
   import { toPng } from 'html-to-image'
-  import { tiers, unranked, title, moveItem, removeItem } from './lib/stores.svelte.js'
+  import { store } from './lib/stores.svelte.js'
   import ImageSearch from './lib/ImageSearch.svelte'
   import UnrankedPool from './lib/UnrankedPool.svelte'
   import TierRow from './lib/TierRow.svelte'
@@ -23,7 +23,7 @@
       })
 
       const link = document.createElement('a')
-      link.download = `${title.replace(/[^a-z0-9]/gi, '_').toLowerCase()}_tierlist.png`
+      link.download = `${store.title.replace(/[^a-z0-9]/gi, '_').toLowerCase()}_tierlist.png`
       link.href = dataUrl
       link.click()
     } catch (err) {
@@ -33,20 +33,12 @@
       exporting = false
     }
   }
-
-  function handleMoveItem(itemId, targetTierId) {
-    moveItem(itemId, targetTierId)
-  }
-
-  function handleRemoveItem(itemId) {
-    removeItem(itemId)
-  }
 </script>
 
 <div class="app">
   <header class="app-header">
     <div class="header-left">
-      <h1 class="app-title">{title}</h1>
+      <h1 class="app-title">{store.title}</h1>
     </div>
     <div class="header-right">
       <button
@@ -77,11 +69,10 @@
 
     <section class="tier-list-area" bind:this={tierListEl}>
       <div class="tier-list">
-        {#each tiers as tier (tier.id)}
+        {#each store.tiers as tier (tier.id)}
           <TierRow
             {tier}
-            onMoveItem={handleMoveItem}
-            onRemoveItem={handleRemoveItem}
+            onRemoveItem={(id) => store.removeItem(id)}
           />
         {/each}
       </div>

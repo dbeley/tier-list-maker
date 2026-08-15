@@ -1,4 +1,6 @@
 <script>
+  import { store } from './stores.svelte.js'
+
   let { item, onDragStart, onRemove } = $props()
 
   let isDragging = $state(false)
