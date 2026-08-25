@@ -6,6 +6,7 @@
 
   let isDragging = $state(false)
   let itemEl = $state(null)
+  let imgError = $state(false)
 
   function handleDragStart(e) {
     isDragging = true
@@ -18,7 +19,10 @@
     isDragging = false
   }
 
-  // Set up touch drag when element mounts
+  function handleImgError() {
+    imgError = true
+  }
+
   $effect(() => {
     if (!itemEl) return
     const destroy = initTouchDrag({
@@ -43,13 +47,14 @@
   role="listitem"
   title={item.name}
 >
-  {#if item.thumbnail || item.imageUrl}
+  {#if (item.thumbnail || item.imageUrl) && !imgError}
     <img
       class="tier-item-img"
       src={item.thumbnail || item.imageUrl}
       alt={item.name}
       loading="lazy"
       draggable="false"
+      onerror={handleImgError}
     />
   {:else}
     <div class="tier-item-placeholder">
@@ -158,7 +163,6 @@
     background: var(--danger);
   }
 
-  /* Mobile: always show remove button */
   @media (hover: none) and (pointer: coarse) {
     .tier-item-remove {
       opacity: 1;

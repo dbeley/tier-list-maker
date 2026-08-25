@@ -6,23 +6,58 @@
   let loading = $state(false)
   let error = $state('')
   let searchTimeout = null
+  let searchProvider = $state('duckduckgo')
 
-  // Openverse API search (CC-licensed images)
-  async function searchOpenverse(searchQuery) {
-    const url = `https://api.openverse.org/v1/images/?q=${encodeURIComponent(searchQuery)}&page_size=20`
-    const resp = await fetch(url, {
-      headers: { 'Accept': 'application/json' }
-    })
-    if (!resp.ok) throw new Error('Openverse search failed')
-    const data = await resp.json()
-    return (data.results || []).map(item => ({
+  const PROVIDERS = [
+    { id: 'duckduckgo', name: 'DuckDuckGo' },
+    { id: 'openverse', name: 'Openverse (CC)' },
+    { id: 'wikimedia', name: 'Wikimedia Commons' },
+  ]
+
+  // ─── DuckDuckGo image search via CORS proxy ───
+  async function searchDuckDuckGo(searchQuery) {
+    // Step 1: get vqd token from DuckDuckGo
+    const vqdUrl = `https://duckduckgo.com/?q=${encodeURIComponent(searchQuery)}&iax=images&ia=images`
+    const vqdResp = await fetch(`https://api.allorigins.win/raw?url=${encodeURIComponent(vqdUrl)}`)
+    if (!vqdResp.ok) throw new Error('DDG vqd fetch failed')
+    const vqdHtml = await vqdResp.text()
+
+    // Extract vqd token
+    const vqdMatch = vqdHtml.match(/vqd=["']([^"']+)/)
+    if (!vqdMatch) throw new Error('Could not extract DDG token')
+    const vqd = vqdMatch[1]
+
+    // Step 2: fetch image results
+    const imgUrl = `https://duckduckgo.com/i.js?q=${encodeURIComponent(searchQuery)}&vqd=${vqd}&l=us-en&p=1&sexp=&dfr0=1&s=0`
+    const imgResp = await fetch(`https://api.allorigins.win/raw?url=${encodeURIComponent(imgUrl)}`)
+    if (!imgResp.ok) throw new Error('DDG image fetch failed')
+    const imgData = await imgResp.json()
+
+    return (imgData.results || []).map(item => ({
       name: item.title?.substring(0, 40) || searchQuery,
-      thumbnail: item.thumbnail || item.url,
-      imageUrl: item.url,
+      thumbnail: item.thumbnail || item.image,
+      imageUrl: item.image || item.thumbnail,
+      source: item.source || '',
     }))
   }
 
-  // Wikimedia Commons search (reliable fallback)
+  // ─── Openverse API (CC-licensed images) ───
+  async function searchOpenverse(searchQuery) {
+    const url = `https://api.openverse.org/v1/images/?q=${encodeURIComponent(searchQuery)}&page_size=20`
+    const resp = await fetch(url, { headers: { Accept: 'application/json' } })
+    if (!resp.ok) throw new Error('Openverse search failed')
+    const data = await resp.json()
+    return (data.results || [])
+      .filter(item => item.thumbnail || item.url)
+      .map(item => ({
+        name: item.title?.substring(0, 40) || searchQuery,
+        thumbnail: item.thumbnail || item.url,
+        imageUrl: item.url,
+        source: item.creator || '',
+      }))
+  }
+
+  // ─── Wikimedia Commons ───
   async function searchWikimedia(searchQuery) {
     const url = `https://commons.wikimedia.org/w/api.php?action=query&list=search&srsearch=${encodeURIComponent(searchQuery)}&srnamespace=6&format=json&srlimit=20&origin=*`
     const resp = await fetch(url)
@@ -38,11 +73,12 @@
         const pages = infoData.query?.pages || {}
         const page = Object.values(pages)[0]
         const imageInfo = page?.imageinfo?.[0]
-        if (imageInfo) {
+        if (imageInfo?.thumburl || imageInfo?.url) {
           out.push({
             name: title.replace(/\.[^.]+$/, '').replace(/_/g, ' ').substring(0, 40),
             thumbnail: imageInfo.thumburl || imageInfo.url,
             imageUrl: imageInfo.url,
+            source: 'Wikimedia Commons',
           })
         }
       } catch { /* skip */ }
@@ -50,29 +86,47 @@
     return out
   }
 
+  // ─── Search dispatcher ───
   async function doSearch() {
     const q = query.trim()
     if (!q) { results = []; return }
     loading = true
     error = ''
-    try {
-      results = await searchOpenverse(q)
-    } catch {
-      try {
-        results = await searchWikimedia(q)
-      } catch {
-        error = 'Image search unavailable. Try a different query.'
-        results = []
-      }
-    } finally {
-      loading = false
+
+    const providers = {
+      duckduckgo: searchDuckDuckGo,
+      openverse: searchOpenverse,
+      wikimedia: searchWikimedia,
     }
+
+    // Try selected provider first, then fallbacks
+    const fallbackOrder = searchProvider === 'duckduckgo'
+      ? ['duckduckgo', 'openverse', 'wikimedia']
+      : searchProvider === 'openverse'
+        ? ['openverse', 'duckduckgo', 'wikimedia']
+        : ['wikimedia', 'duckduckgo', 'openverse']
+
+    for (const providerId of fallbackOrder) {
+      try {
+        const fn = providers[providerId]
+        const r = await fn(q)
+        if (r.length > 0) {
+          results = r
+          loading = false
+          return
+        }
+      } catch { /* try next */ }
+    }
+
+    error = 'No images found. Try a different query.'
+    results = []
+    loading = false
   }
 
   function handleInput(e) {
     query = e.target.value
     clearTimeout(searchTimeout)
-    searchTimeout = setTimeout(doSearch, 400)
+    searchTimeout = setTimeout(doSearch, 500)
   }
 
   function handleKeydown(e) {
@@ -97,11 +151,21 @@
     query = ''
     results = []
   }
+
+  function handleImgError(e) {
+    e.target.style.display = 'none'
+    e.target.nextElementSibling?.classList.add('img-failed')
+  }
 </script>
 
 <div class="image-search">
   <div class="search-header">
     <h3>Add Items</h3>
+    <select class="provider-select" bind:value={searchProvider} onchange={() => query.trim() && doSearch()}>
+      {#each PROVIDERS as p}
+        <option value={p.id}>{p.name}</option>
+      {/each}
+    </select>
   </div>
 
   <div class="search-bar">
@@ -135,7 +199,20 @@
     <div class="search-results">
       {#each results as result}
         <button class="result-item" onclick={() => addResult(result)} title="Click to add: {result.name}">
-          <img src={result.thumbnail} alt={result.name} loading="lazy" class="result-img" />
+          <img
+            src={result.thumbnail}
+            alt={result.name}
+            loading="lazy"
+            class="result-img"
+            onerror={handleImgError}
+          />
+          <div class="result-img-fallback">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5">
+              <rect x="3" y="3" width="18" height="18" rx="2"/>
+              <circle cx="8.5" cy="8.5" r="1.5"/>
+              <polyline points="21,15 16,10 5,21"/>
+            </svg>
+          </div>
           <span class="result-name">{result.name}</span>
         </button>
       {/each}
@@ -151,11 +228,33 @@
     padding: 16px;
   }
 
+  .search-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin-bottom: 12px;
+  }
+
   .search-header h3 {
-    margin: 0 0 12px 0;
+    margin: 0;
     font-size: 15px;
     font-weight: 600;
     color: var(--text);
+  }
+
+  .provider-select {
+    padding: 4px 8px;
+    background: var(--surface-1);
+    border: 1px solid var(--border);
+    border-radius: 4px;
+    color: var(--text-muted);
+    font-size: 11px;
+    cursor: pointer;
+    outline: none;
+  }
+
+  .provider-select:focus {
+    border-color: var(--accent);
   }
 
   .search-bar {
@@ -282,6 +381,24 @@
     width: 100%;
     height: 65px;
     object-fit: cover;
+  }
+
+  .result-img-fallback {
+    display: none;
+    width: 100%;
+    height: 65px;
+    align-items: center;
+    justify-content: center;
+    background: var(--surface-3);
+    color: var(--text-muted);
+  }
+
+  :global(.img-failed) {
+    display: flex !important;
+  }
+
+  :global(.img-failed) + .result-img-fallback {
+    display: flex;
   }
 
   .result-name {
