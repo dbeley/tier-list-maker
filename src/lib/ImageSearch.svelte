@@ -10,6 +10,7 @@
   let searchTimeout = null
   let searchProvider = $state('openverse')
   let showUrlInput = $state(false)
+  let searchKey = $state(0)
 
   const PROVIDERS = [
     { id: 'openverse', name: 'Openverse (CC)' },
@@ -77,6 +78,7 @@
     loading = true
     error = ''
     success = ''
+    searchKey++ // Force Svelte to recreate all DOM elements
 
     const providers = {
       openverse: searchOpenverse,
@@ -228,13 +230,12 @@
   {/if}
 
   {#if results.length > 0}
-    <div class="search-results">
-      {#each results as result}
+    <div class="search-results" key={searchKey}>
+      {#each results as result (result.thumbnail + result.name)}
         <button class="result-item" onclick={() => addResult(result)} title="Click to add: {result.name}">
           <img
             src={result.thumbnail}
             alt={result.name}
-            loading="lazy"
             class="result-img"
             onerror={handleImgError}
           />
