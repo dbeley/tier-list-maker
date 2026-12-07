@@ -55,3 +55,9 @@ test('rankResults keeps weak-but-nonempty lists instead of returning nothing', (
   const results = rankResults([icon('zzz'), icon('yyy')], 'something else entirely')
   assert.ok(results.length > 0)
 })
+
+test('plain logo ranks above a rendering variant', () => {
+  const plain = scoreCandidate(icon('Arch linux', { title: 'arch linux' }), 'arch linux')
+  const dark = scoreCandidate(icon('Arch linux dark', { title: 'arch linux dark' }), 'arch linux')
+  assert.ok(plain > dark, `${plain} should beat ${dark}`)
+})

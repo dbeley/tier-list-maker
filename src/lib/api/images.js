@@ -44,7 +44,12 @@ export function iconUrl(prefix, name, height = 160) {
 }
 
 function iconLabel(prefix, name) {
-  return prettyTitle(name.replace(/-/g, ' '))
+  // icon slugs often carry a rendering variant: "arch-linux-dark" -> "Arch linux"
+  const cleaned = name.replace(
+    /[-_](dark|light|white|black|color|colour|original|plain|wordmark|mono|glyph|24|32|48|64|128|256|512)$/i,
+    '',
+  )
+  return prettyTitle(cleaned.replace(/-/g, ' '))
 }
 
 export async function searchLogos(query, signal) {

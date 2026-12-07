@@ -18,6 +18,9 @@ const BAD_TOKENS = [
   'poster', 'cover', 'scan',
 ]
 
+// Rendering variants of the same icon; a plain name should come first
+const VARIANT_TOKENS = ['dark', 'light', 'white', 'black', 'mono', 'monochrome', 'wordmark', 'original', 'plain', 'glyph']
+
 export function tokenize(value) {
   return String(value || '')
     .toLowerCase()
@@ -49,7 +52,12 @@ export function scoreCandidate(candidate, query) {
   let score = 0.35 // baseline
 
   if (q.length) {
-    const hits = q.filter((token) => t.some((tt) => tt.startsWith(token) || token.startsWith(tt)))
+    const titleCompact = compact(titleRaw)
+    const hits = q.filter(
+      (token) =>
+        t.some((tt) => tt.startsWith(token) || token.startsWith(tt)) ||
+        (token.length >= 3 && titleCompact.includes(token)),
+    )
     const coverage = hits.length / q.length
     score += 0.4 * coverage
     if (hits.length === q.length) score += 0.08
@@ -71,6 +79,11 @@ export function scoreCandidate(candidate, query) {
       break
     }
   }
+
+  // "Arch Linux dark" must rank below plain "Arch Linux"
+  const querySet = new Set(q)
+  const variants = t.filter((token) => VARIANT_TOKENS.includes(token) && !querySet.has(token)).length
+  if (variants) score -= Math.min(0.2, variants * 0.08)
 
   // shape: logos are roughly square, photos are often landscape but wide banners are bad
   const w = Number(candidate?.width) || 0
