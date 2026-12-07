@@ -74,7 +74,8 @@ The **Paste a list** tab accepts any text or JSON (one item per line works). Run
 ```
 src/
   App.svelte               layout, PNG export, undo toast
-  app.css                  theme tokens
+  app.css                  theme tokens + self-hosted Inter @font-face
+  assets/fonts/            Inter variable woff2 (latin) + OFL licence
   lib/
     stores.svelte.js       single source of truth: validated state + debounced persistence
     normalize.js           validation/normalisation of anything loaded or imported
@@ -98,15 +99,18 @@ Everything except the optional proxy is static: no server, no build-time secrets
 
 ## Deploy to GitHub Pages
 
-Push to `main` — `.github/workflows/deploy.yml` builds with Node 22 and publishes `dist/`.
-In **Settings → Pages**, the source must be **GitHub Actions** (already set for this repo).
+Push to `main` — `.github/workflows/deploy.yml` runs the unit tests, builds with Node 22 and
+publishes `dist/`. In **Settings → Pages**, the source must be **GitHub Actions** (already set
+for this repo).
 
 ## Tech stack
 
 - **Svelte 5** (runes) + **Vite**
 - **html-to-image** for PNG export
 - **Iconify / Wikipedia / Wikimedia Commons / Openverse** image APIs
-- **node:test** for the unit tests
+- **Inter** self-hosted (variable, latin subset) — no third-party font CDN, so the export can
+  inline the font. SIL Open Font License 1.1, see `src/assets/fonts/OFL.txt`
+- **node:test** for the unit tests, run by CI before every deploy
 
 ## License
 
