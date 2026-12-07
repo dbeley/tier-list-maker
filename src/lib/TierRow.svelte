@@ -1,46 +1,37 @@
 <script>
-  import { onMount, onDestroy } from 'svelte'
   import TierItem from './TierItem.svelte'
-  import { store } from './stores.svelte.js'
-  import { registerZone, unregisterZone } from './dropZoneRegistry.js'
+  import { registerZone, unregisterZone } from './drag/dropZoneRegistry.js'
+  import { resolveDropPoint } from './drag/dropTargets.js'
 
-  let { tier, onRemoveItem, onDrop } = $props()
+  let { tier, onRemoveItem, onRename, onDrop, onMoveBy, onMoveTierBy } = $props()
 
   let isDragOver = $state(false)
   let rowEl = $state(null)
 
-  onMount(() => {
-    registerZone(tier.id, rowEl, 'tier')
-  })
-
-  onDestroy(() => {
-    unregisterZone(tier.id)
-  })
-
   $effect(() => {
-    if (rowEl) {
-      registerZone(tier.id, rowEl, 'tier')
-      return () => unregisterZone(tier.id)
-    }
+    if (!rowEl) return
+    registerZone(tier.id, rowEl, 'tier')
+    return () => unregisterZone(tier.id)
   })
 
   function handleDragOver(e) {
     e.preventDefault()
     e.dataTransfer.dropEffect = 'move'
-    isDragOver = true
+    const point = resolveDropPoint(e.clientX, e.clientY)
+    isDragOver = point?.id === tier.id
   }
 
-  function handleDragLeave() {
-    isDragOver = false
+  function handleDragLeave(e) {
+    if (!rowEl?.contains(e.relatedTarget)) isDragOver = false
   }
 
   function handleDrop(e) {
     e.preventDefault()
     isDragOver = false
     const itemId = e.dataTransfer.getData('text/plain')
-    if (itemId) {
-      store.moveItem(itemId, tier.id)
-    }
+    if (!itemId) return
+    const point = resolveDropPoint(e.clientX, e.clientY)
+    onDrop?.(itemId, tier.id, point?.id === tier.id ? point.index : undefined)
   }
 </script>
 
@@ -53,7 +44,8 @@
   ondragover={handleDragOver}
   ondragleave={handleDragLeave}
   ondrop={handleDrop}
-  role="list"
+  role="group"
+  aria-label="Tier {tier.name}"
 >
   <div class="tier-label" style="background: {tier.color}">
     <span class="tier-label-text">{tier.name}</span>
@@ -63,7 +55,10 @@
       <TierItem
         {item}
         onRemove={onRemoveItem}
+        {onRename}
         {onDrop}
+        {onMoveBy}
+        {onMoveTierBy}
       />
     {/each}
     {#if tier.items.length === 0}
@@ -80,12 +75,16 @@
     transition: background 0.15s;
   }
 
+  .tier-row:last-child {
+    border-bottom: none;
+  }
+
   .tier-row.drag-over {
-    background: rgba(255,255,255,0.05);
+    background: rgba(255, 255, 255, 0.05);
   }
 
   .tier-row.drag-over .tier-items {
-    background: rgba(255,255,255,0.03);
+    background: rgba(99, 102, 241, 0.1);
   }
 
   .tier-label {
@@ -96,19 +95,24 @@
     justify-content: center;
     font-weight: 700;
     font-size: 24px;
-    color: #000;
-    text-shadow: 0 1px 0 rgba(255,255,255,0.3);
+    color: #0b0b12;
+    text-shadow: 0 1px 0 rgba(255, 255, 255, 0.3);
     user-select: none;
   }
 
   .tier-label-text {
-    font-family: 'Inter', system-ui, sans-serif;
+    max-width: 100%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    padding: 0 4px;
   }
 
   .tier-items {
     flex: 1;
     display: flex;
     flex-wrap: wrap;
+    align-content: flex-start;
     align-items: center;
     gap: 6px;
     padding: 6px 10px;
@@ -125,9 +129,8 @@
     padding: 0 8px;
   }
 
-  /* Touch drag highlight */
   :global(.touch-drop-target) {
-    background: rgba(99, 102, 241, 0.15) !important;
+    background: rgba(99, 102, 241, 0.16) !important;
     outline: 2px dashed var(--accent);
     outline-offset: -2px;
   }

@@ -1,83 +1,112 @@
 # Tier List Maker
 
-A drag-and-drop tier list creator with image search. Create, customize, and export tier lists with ease.
+A drag-and-drop tier list creator that runs entirely in the browser, hosted on GitHub Pages.
+
+Search real logos, drop them into S/A/B/C/D/F tiers, rename anything inline, and export a PNG.
+A list can also be generated from a topic with an LLM, which then fetches a logo for every item.
+
+**Live:** https://dbeley.github.io/tier-list-maker/
 
 ## Features
 
-- **Drag & Drop** — Drag items between tiers and the unranked pool
-- **Image Search** — Search for images via Openverse (CC-licensed) and Wikimedia Commons
-- **Customizable Tiers** — Add, remove, rename, and recolor tiers
-- **Export as PNG** — Download your tier list as a high-resolution image
-- **Import/Export JSON** — Save and load your tier list data
-- **Persistent State** — Your work is saved to localStorage automatically
-- **Dark Theme** — Easy on the eyes
+- **Logo & image search** — four sources, ranked and de-duplicated:
+  - **Iconify** (`logos:`, `simple-icons:`, `devicon:`…) — brand logos. This is what makes
+    "linux distributions" or "browsers" work: exact, square, transparent logos.
+  - **Wikipedia** article lead images — people, places, products.
+  - **Wikimedia Commons** — one request per search, MIME/size filtered.
+  - **Openverse** — CC-licensed photos, for non-brand subjects.
+- **Relevance ranking** — token coverage, exact-name bonus, penalties for screenshots, diagrams,
+  banners and tiny files, then de-duplication across sources (`src/lib/api/relevance.js`).
+- **Rename any item** — double-click a tile (or `F2`, or the ✎ button). `Esc` cancels, `Enter` saves.
+- **Drag & drop** — mouse and touch. Items can be reordered *inside* a tier, and touch drag
+  long-presses to start (so the page still scrolls) and auto-scrolls near the screen edge.
+- **Keyboard** — `Alt`+`←`/`→` moves an item to the previous/next tier, `Alt`+`↑`/`↓` reorders it.
+- **AI item generation** — describe the list ("linux distributions"), pick a model, and get
+  unranked items with logos. Review, rename or drop each one before adding.
+- **Customisable tiers** — add, rename, recolour, reorder, remove (a removed tier returns its
+  items to Unranked).
+- **PNG export** at 2× with a filename derived from the title.
+- **JSON import/export**, automatic `localStorage` persistence, undo after delete.
 
-## Quick Start
-
-### With NixOS
+## Quick start
 
 ```bash
-nix develop
 npm install
-npm run dev
+npm run dev      # http://localhost:5173
+npm run build    # dist/
+npm test         # unit tests (node:test, no extra dependency)
 ```
 
-### Without NixOS
+On NixOS: `nix develop` gives Node 22, then the same commands.
+
+## Generate items with an LLM
+
+A static GitHub Pages site can only call APIs that send CORS headers. These were verified from
+a real browser, so the table is about what actually works, not what is documented:
+
+| Provider | Direct from the page |
+|---|---|
+| OpenRouter, Groq, DeepSeek, Mistral, Together, HuggingFace router, Google Gemini | yes |
+| OpenAI | no (CORS) |
+| **OpenCode Zen / Go** | **no** — `opencode.ai` answers 404 to the CORS preflight |
+
+Your key never leaves the browser: it is sent straight to the provider and kept in
+`sessionStorage` (or `localStorage` if you tick "remember on this device").
+
+### Using OpenCode Zen / Go anyway
 
 ```bash
-# Requires Node.js 18+
-npm install
-npm run dev
+npm run proxy
+# CORS proxy ready: http://127.0.0.1:8788/v1 -> https://opencode.ai/zen
 ```
 
-Open [http://localhost:5173](http://localhost:5173) in your browser.
+In the app: **Generate with AI → Model & API key → Provider: OpenCode Zen**, then click
+**Use local proxy**. The proxy runs on your machine, forwards your key untouched, logs only
+status codes, and listens on `127.0.0.1` only.
 
-## Development
+### No key at all
 
-```bash
-npm run dev       # Start dev server with hot reload
-npm run build     # Build for production
-npm run preview   # Preview production build
+The **Paste a list** tab accepts any text or JSON (one item per line works). Run your prompt in
+`opencode`, ChatGPT, whatever, paste the answer, and the app still resolves logos for every item.
+
+## How it is built
+
 ```
+src/
+  App.svelte               layout, PNG export, undo toast
+  app.css                  theme tokens
+  lib/
+    stores.svelte.js       single source of truth: validated state + debounced persistence
+    normalize.js           validation/normalisation of anything loaded or imported
+    api/
+      images.js            the four CORS-safe image sources + name -> logo resolution
+      relevance.js         pure scoring / ranking / de-duplication
+      llm.js               provider presets, request building, readable errors
+      llmParse.js          tolerant parsing of model output
+      cache.js             localStorage result cache with TTL
+    drag/
+      dropZoneRegistry.js  which elements are drop targets
+      dropTargets.js       point -> { zone, insertion index } (shared by mouse and touch)
+      touchDrag.js         long-press drag, floating clone, edge auto-scroll
+    TierRow.svelte, TierItem.svelte, UnrankedPool.svelte,
+    ImageSearch.svelte, AiGenerate.svelte, Settings.svelte
+test/                      unit tests for the pure modules
+tools/cors-proxy.mjs       optional local proxy for providers without CORS
+```
+
+Everything except the optional proxy is static: no server, no build-time secrets, no tracking.
 
 ## Deploy to GitHub Pages
 
-1. Push this repo to GitHub
-2. Go to **Settings → Pages**
-3. Set **Source** to "GitHub Actions"
-4. The workflow in `.github/workflows/deploy.yml` will build and deploy automatically
+Push to `main` — `.github/workflows/deploy.yml` builds with Node 22 and publishes `dist/`.
+In **Settings → Pages**, the source must be **GitHub Actions** (already set for this repo).
 
-Or manually:
+## Tech stack
 
-```bash
-npm run build
-# Upload the `dist/` folder to GitHub Pages
-```
-
-## NixOS Host
-
-To serve from a NixOS machine, add this to your configuration:
-
-```nix
-services.caddy = {
-  enable = true;
-  virtualHosts."tierlist.example.com" = {
-    extraConfig = ''
-      root * /path/to/tier-list-maker/dist
-      file_server
-      try_files {path} /index.html
-    '';
-  };
-};
-```
-
-## Tech Stack
-
-- **Svelte 5** — Reactive UI with runes
-- **Vite** — Fast build tooling
-- **html-to-image** — PNG export
-- **Openverse API** — CC-licensed image search
-- **Wikimedia Commons** — Fallback image search
+- **Svelte 5** (runes) + **Vite**
+- **html-to-image** for PNG export
+- **Iconify / Wikipedia / Wikimedia Commons / Openverse** image APIs
+- **node:test** for the unit tests
 
 ## License
 

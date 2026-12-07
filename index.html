@@ -4,15 +4,33 @@
     <meta charset="UTF-8" />
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>Tier List Maker</title>
-    <meta name="description" content="Create and customize tier lists with image search. Drag and drop items into S/A/B/C/D/F tiers." />
+    <title>Tier List Maker — drag &amp; drop tier lists with logo search</title>
+    <meta
+      name="description"
+      content="Create tier lists in the browser: search brand logos and images, drag and drop items into S/A/B/C/D/F tiers, rename anything, and export a PNG. Optionally generate a whole item list with an LLM."
+    />
     <meta name="theme-color" content="#0f0f1a" />
-    <link rel="preconnect" href="https://fonts.googleapis.com">
-    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+    <meta property="og:title" content="Tier List Maker" />
+    <meta
+      property="og:description"
+      content="Drag-and-drop tier lists with logo search, inline renaming, PNG export and AI-assisted item generation."
+    />
+    <meta property="og:type" content="website" />
+    <meta name="twitter:card" content="summary" />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <!-- crossorigin lets html-to-image read the rules and embed the font in PNG exports -->
+    <link
+      rel="stylesheet"
+      crossorigin="anonymous"
+      href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap"
+    />
   </head>
   <body>
     <div id="app"></div>
+    <noscript>
+      <p style="padding: 24px; font-family: system-ui, sans-serif">This tier list maker needs JavaScript to run.</p>
+    </noscript>
     <script type="module" src="/src/main.js"></script>
   </body>
 </html>

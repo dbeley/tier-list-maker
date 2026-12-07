@@ -1,183 +1,142 @@
 <script>
   import { store } from './stores.svelte.js'
+  import { PROVIDERS, searchImages } from './api/images.js'
 
   let query = $state('')
   let customUrl = $state('')
   let results = $state([])
   let loading = $state(false)
   let error = $state('')
-  let success = $state('')
-  let searchTimeout = null
-  let searchProvider = $state('openverse')
+  let notice = $state('')
+  let provider = $state('auto')
   let showUrlInput = $state(false)
-  let searchKey = $state(0)
+  let failed = $state({})
+  let searchedFor = $state('')
+  let hasSearched = $state(false)
 
-  const PROVIDERS = [
-    { id: 'openverse', name: 'Openverse (CC)' },
-    { id: 'wikimedia', name: 'Wikimedia Commons' },
-  ]
+  let debounceTimer = null
+  let controller = null
 
-  // ─── Openverse API (CC images — best free CORS-friendly source) ───
-  async function searchOpenverse(searchQuery) {
-    const url = `https://api.openverse.org/v1/images/?q=${encodeURIComponent(searchQuery)}&page_size=20`
-    const resp = await fetch(url, { headers: { Accept: 'application/json' } })
-    if (!resp.ok) throw new Error('Openverse search failed')
-    const data = await resp.json()
-    return (data.results || [])
-      .filter(item => {
-        // Filter out SVGs, very small images, and items without thumbnails
-        if (!item.thumbnail && !item.url) return false
-        if (item.filetype === 'svg') return false
-        if (item.width && item.width < 100) return false
-        if (item.height && item.height < 100) return false
-        return true
-      })
-      .map(item => ({
-        name: item.title?.substring(0, 40) || searchQuery,
-        thumbnail: item.thumbnail || item.url,
-        imageUrl: item.url,
-        source: item.creator || item.source || '',
-      }))
-  }
-
-  // ─── Wikimedia Commons ───
-  async function searchWikimedia(searchQuery) {
-    const url = `https://commons.wikimedia.org/w/api.php?action=query&list=search&srsearch=${encodeURIComponent(searchQuery)}&srnamespace=6&format=json&srlimit=20&origin=*`
-    const resp = await fetch(url)
-    if (!resp.ok) throw new Error('Wikimedia search failed')
-    const data = await resp.json()
-    const out = []
-    for (const item of (data.query?.search || []).slice(0, 16)) {
-      const title = item.title.replace('File:', '')
-      // Skip SVGs and very small files
-      if (/\.(svg|svgz)$/i.test(title)) continue
-      try {
-        const infoUrl = `https://commons.wikimedia.org/w/api.php?action=query&titles=File:${encodeURIComponent(title)}&prop=imageinfo&iiprop=url|thumbnail|size&iiurlwidth=200&format=json&origin=*`
-        const infoResp = await fetch(infoUrl)
-        const infoData = await infoResp.json()
-        const pages = infoData.query?.pages || {}
-        const page = Object.values(pages)[0]
-        const imageInfo = page?.imageinfo?.[0]
-        if (imageInfo?.thumburl && (!imageInfo.width || imageInfo.width >= 100)) {
-          out.push({
-            name: title.replace(/\.[^.]+$/, '').replace(/_/g, ' ').substring(0, 40),
-            thumbnail: imageInfo.thumburl,
-            imageUrl: imageInfo.url,
-            source: 'Wikimedia Commons',
-          })
-        }
-      } catch { /* skip */ }
-    }
-    return out
-  }
-
-  // ─── Search dispatcher ───
-  async function doSearch() {
+  async function runSearch() {
     const q = query.trim()
-    if (!q) { results = []; return }
+    if (q.length < 2) {
+      results = []
+      hasSearched = false
+      return
+    }
+
+    controller?.abort()
+    const mine = new AbortController()
+    controller = mine
+
     loading = true
     error = ''
-    success = ''
-    searchKey++ // Force Svelte to recreate all DOM elements
+    notice = ''
+    failed = {}
 
-    const providers = {
-      openverse: searchOpenverse,
-      wikimedia: searchWikimedia,
+    try {
+      const { results: list, errors } = await searchImages(q, provider, mine.signal)
+      if (mine.signal.aborted) return
+      results = list
+      searchedFor = q
+      hasSearched = true
+      if (errors.length) notice = `Some sources failed: ${errors.join(' · ')}`
+      if (!list.length) error = `No image found for “${q}”. Try a shorter query or another source.`
+    } catch (err) {
+      if (err?.name === 'AbortError') return
+      error = `Search failed: ${err?.message || err}`
+      results = []
+    } finally {
+      if (controller === mine) loading = false
     }
-
-    const fallbackOrder = searchProvider === 'openverse'
-      ? ['openverse', 'wikimedia']
-      : ['wikimedia', 'openverse']
-
-    for (const providerId of fallbackOrder) {
-      try {
-        const r = await providers[providerId](q)
-        if (r.length > 0) {
-          results = r
-          loading = false
-          return
-        }
-      } catch { /* try next */ }
-    }
-
-    error = 'No images found. Try a different query or paste an image URL.'
-    results = []
-    loading = false
   }
 
-  function handleInput(e) {
+  function onQueryInput(e) {
     query = e.target.value
-    clearTimeout(searchTimeout)
-    searchTimeout = setTimeout(doSearch, 500)
+    clearTimeout(debounceTimer)
+    debounceTimer = setTimeout(runSearch, 450)
   }
 
-  function handleKeydown(e) {
+  function onKeydown(e) {
     if (e.key === 'Enter') {
-      clearTimeout(searchTimeout)
-      doSearch()
+      clearTimeout(debounceTimer)
+      runSearch()
     }
+  }
+
+  function onProviderChange() {
+    clearTimeout(debounceTimer)
+    if (query.trim().length >= 2) runSearch()
   }
 
   function addResult(result) {
-    store.addItem({
+    const id = store.addItem({
       name: result.name,
       imageUrl: result.imageUrl,
       thumbnail: result.thumbnail,
+      source: result.source,
     })
+    if (!id) notice = `“${result.name}” is already in the list.`
   }
 
-  function addCustomItem() {
+  function addTextOnly() {
     const name = query.trim()
     if (!name) return
-    store.addItem({ name })
-    query = ''
-    results = []
+    const id = store.addItem({ name })
+    if (id) {
+      query = ''
+      results = []
+      hasSearched = false
+    } else {
+      notice = `“${name}” is already in the list.`
+    }
   }
 
   function addFromUrl() {
     const url = customUrl.trim()
     if (!url) return
 
-    // Extract name from URL or use query
-    let name = query.trim() || url.split('/').pop()?.replace(/\.[^.]+$/, '')?.replace(/[_-]/g, ' ') || 'Image'
+    if (!/^https?:\/\//i.test(url)) {
+      error = 'The URL must start with http:// or https://'
+      return
+    }
 
-    store.addItem({
-      name: name.substring(0, 40),
-      imageUrl: url,
-      thumbnail: url,
-    })
+    const fallback = url.split('/').pop()?.replace(/\.[^.]+$/, '')?.replace(/[_-]+/g, ' ') || 'Image'
+    const name = query.trim() || fallback
 
+    const id = store.addItem({ name: name.substring(0, 60), imageUrl: url, thumbnail: url })
     customUrl = ''
     showUrlInput = false
-    success = `Added "${name.substring(0, 30)}" from URL`
-    setTimeout(() => success = '', 2000)
-  }
-
-  function handleImgError(e) {
-    e.target.style.display = 'none'
-    const fallback = e.target.nextElementSibling
-    if (fallback) fallback.style.display = 'flex'
+    if (id) {
+      notice = `Added “${name.substring(0, 30)}”.`
+      setTimeout(() => (notice = ''), 2500)
+    } else {
+      notice = 'That item is already in the list.'
+    }
   }
 </script>
 
 <div class="image-search">
   <div class="search-header">
-    <h3>Add Items</h3>
+    <h3>Add items</h3>
     <div class="header-actions">
       <button
         class="url-toggle"
-        onclick={() => showUrlInput = !showUrlInput}
-        title="Paste image URL"
+        class:active={showUrlInput}
+        onclick={() => (showUrlInput = !showUrlInput)}
+        title="Paste an image URL"
       >
-        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-          <path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/>
-          <path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/>
-        </svg>
         URL
       </button>
-      <select class="provider-select" bind:value={searchProvider} onchange={() => query.trim() && doSearch()}>
+      <select
+        class="provider-select"
+        bind:value={provider}
+        onchange={onProviderChange}
+        aria-label="Image source"
+        title="Where to look for images"
+      >
         {#each PROVIDERS as p}
-          <option value={p.id}>{p.name}</option>
+          <option value={p.id}>{p.label}</option>
         {/each}
       </select>
     </div>
@@ -188,13 +147,11 @@
       <input
         type="url"
         bind:value={customUrl}
-        placeholder="https://example.com/image.jpg"
+        placeholder="https://example.com/image.png"
         class="url-input"
         onkeydown={(e) => e.key === 'Enter' && addFromUrl()}
       />
-      <button class="btn btn-primary btn-sm" onclick={addFromUrl} disabled={!customUrl.trim()}>
-        Add
-      </button>
+      <button class="btn btn-primary btn-sm" onclick={addFromUrl} disabled={!customUrl.trim()}>Add</button>
     </div>
   {/if}
 
@@ -202,22 +159,22 @@
     <input
       type="text"
       value={query}
-      oninput={handleInput}
-      onkeydown={handleKeydown}
-      placeholder="Search for images or type a name..."
+      oninput={onQueryInput}
+      onkeydown={onKeydown}
+      placeholder="Search a logo or image…"
       class="search-input"
+      spellcheck="false"
+      autocomplete="off"
     />
     {#if loading}
-      <div class="search-spinner"></div>
+      <div class="search-spinner" aria-hidden="true"></div>
     {/if}
   </div>
 
   <div class="search-actions">
-    <button class="btn btn-secondary" onclick={addCustomItem} disabled={!query.trim()}>
-      Add Text Only
-    </button>
-    <button class="btn btn-primary" onclick={doSearch} disabled={!query.trim() || loading}>
-      Search Images
+    <button class="btn btn-secondary" onclick={addTextOnly} disabled={!query.trim()}>Text only</button>
+    <button class="btn btn-primary" onclick={runSearch} disabled={query.trim().length < 2 || loading}>
+      Search
     </button>
   </div>
 
@@ -225,31 +182,48 @@
     <div class="search-error">{error}</div>
   {/if}
 
-  {#if success}
-    <div class="search-success">{success}</div>
+  {#if notice}
+    <div class="search-notice">{notice}</div>
   {/if}
 
   {#if results.length > 0}
-    <div class="search-results" key={searchKey}>
-      {#each results as result (result.thumbnail + result.name)}
-        <button class="result-item" onclick={() => addResult(result)} title="Click to add: {result.name}">
-          <img
-            src={result.thumbnail}
-            alt={result.name}
-            class="result-img"
-            onerror={handleImgError}
-          />
-          <div class="result-img-fallback">
-            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5">
-              <rect x="3" y="3" width="18" height="18" rx="2"/>
-              <circle cx="8.5" cy="8.5" r="1.5"/>
-              <polyline points="21,15 16,10 5,21"/>
-            </svg>
-          </div>
+    <div class="results-meta">
+      <span>{results.length} results for “{searchedFor}”</span>
+      <span class="results-hint">click to add</span>
+    </div>
+    <div class="search-results">
+      {#each results as result (result.key)}
+        <button
+          class="result-item"
+          onclick={() => addResult(result)}
+          title="{result.name} · {result.source}"
+        >
+          {#if !failed[result.key]}
+            <img
+              src={result.thumbnail}
+              alt=""
+              class="result-img"
+              loading="lazy"
+              decoding="async"
+              referrerpolicy="no-referrer"
+              onerror={() => (failed[result.key] = true)}
+            />
+          {:else}
+            <div class="result-img-fallback">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5">
+                <rect x="3" y="3" width="18" height="18" rx="2" />
+                <circle cx="8.5" cy="8.5" r="1.5" />
+                <polyline points="21,15 16,10 5,21" />
+              </svg>
+            </div>
+          {/if}
           <span class="result-name">{result.name}</span>
+          <span class="result-source">{result.source}</span>
         </button>
       {/each}
     </div>
+  {:else if hasSearched && !loading && !error}
+    <div class="search-empty">Nothing usable for “{searchedFor}”.</div>
   {/if}
 </div>
 
@@ -282,24 +256,7 @@
     gap: 6px;
   }
 
-  .url-toggle {
-    display: flex;
-    align-items: center;
-    gap: 4px;
-    padding: 3px 8px;
-    background: var(--surface-1);
-    border: 1px solid var(--border);
-    border-radius: 4px;
-    color: var(--text-muted);
-    font-size: 11px;
-    cursor: pointer;
-    transition: background 0.15s;
-  }
-
-  .url-toggle:hover {
-    background: var(--surface-3);
-  }
-
+  .url-toggle,
   .provider-select {
     padding: 4px 8px;
     background: var(--surface-1);
@@ -309,9 +266,16 @@
     font-size: 11px;
     cursor: pointer;
     outline: none;
+    font-family: inherit;
   }
 
-  .provider-select:focus {
+  .url-toggle.active {
+    color: var(--text);
+    border-color: var(--accent);
+  }
+
+  .provider-select:focus,
+  .url-toggle:focus-visible {
     border-color: var(--accent);
   }
 
@@ -323,6 +287,7 @@
 
   .url-input {
     flex: 1;
+    min-width: 0;
     padding: 8px 12px;
     background: var(--surface-1);
     border: 1px solid var(--border);
@@ -332,12 +297,9 @@
     outline: none;
   }
 
-  .url-input:focus {
+  .url-input:focus,
+  .search-input:focus {
     border-color: var(--accent);
-  }
-
-  .url-input::placeholder {
-    color: var(--text-muted);
   }
 
   .search-bar {
@@ -348,29 +310,26 @@
 
   .search-input {
     width: 100%;
-    padding: 10px 14px;
+    padding: 10px 38px 10px 14px;
     background: var(--surface-1);
     border: 1px solid var(--border);
     border-radius: 8px;
     color: var(--text);
     font-size: 14px;
     outline: none;
-    transition: border-color 0.2s;
+    transition: border-color 0.15s;
   }
 
-  .search-input:focus {
-    border-color: var(--accent);
-  }
-
-  .search-input::placeholder {
+  .search-input::placeholder,
+  .url-input::placeholder {
     color: var(--text-muted);
   }
 
   .search-spinner {
     position: absolute;
     right: 12px;
-    width: 18px;
-    height: 18px;
+    width: 16px;
+    height: 16px;
     border: 2px solid var(--border);
     border-top-color: var(--accent);
     border-radius: 50%;
@@ -378,7 +337,9 @@
   }
 
   @keyframes spin {
-    to { transform: rotate(360deg); }
+    to {
+      transform: rotate(360deg);
+    }
   }
 
   .search-actions {
@@ -394,6 +355,7 @@
     font-size: 13px;
     font-weight: 500;
     cursor: pointer;
+    font-family: inherit;
     transition: background 0.15s, opacity 0.15s;
   }
 
@@ -409,7 +371,7 @@
 
   .btn-primary {
     background: var(--accent);
-    color: white;
+    color: #fff;
   }
 
   .btn-primary:hover:not(:disabled) {
@@ -426,34 +388,47 @@
     background: var(--surface-4);
   }
 
-  .search-error {
+  .search-error,
+  .search-notice {
     margin-top: 10px;
     padding: 8px 12px;
-    background: rgba(255, 68, 68, 0.1);
-    border: 1px solid rgba(255, 68, 68, 0.3);
     border-radius: 6px;
-    color: #ff6b6b;
-    font-size: 13px;
+    font-size: 12px;
+    line-height: 1.4;
   }
 
-  .search-success {
-    margin-top: 10px;
-    padding: 8px 12px;
-    background: rgba(34, 197, 94, 0.1);
-    border: 1px solid rgba(34, 197, 94, 0.3);
-    border-radius: 6px;
-    color: #22c55e;
-    font-size: 13px;
+  .search-error {
+    background: rgba(239, 68, 68, 0.1);
+    border: 1px solid rgba(239, 68, 68, 0.3);
+    color: #ff8080;
+  }
+
+  .search-notice {
+    background: rgba(99, 102, 241, 0.12);
+    border: 1px solid rgba(99, 102, 241, 0.3);
+    color: #a5b4fc;
+  }
+
+  .results-meta {
+    display: flex;
+    justify-content: space-between;
+    margin-top: 12px;
+    font-size: 11px;
+    color: var(--text-muted);
+  }
+
+  .results-hint {
+    opacity: 0.7;
   }
 
   .search-results {
-    margin-top: 12px;
+    margin-top: 6px;
     display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(90px, 1fr));
+    grid-template-columns: repeat(auto-fill, minmax(84px, 1fr));
     gap: 6px;
-    max-height: 300px;
+    max-height: 320px;
     overflow-y: auto;
-    padding: 4px;
+    padding: 2px;
   }
 
   .result-item {
@@ -467,7 +442,8 @@
     cursor: pointer;
     overflow: hidden;
     padding: 0;
-    transition: transform 0.15s, border-color 0.15s;
+    font-family: inherit;
+    transition: transform 0.12s, border-color 0.12s;
   }
 
   .result-item:hover {
@@ -477,14 +453,15 @@
 
   .result-img {
     width: 100%;
-    height: 65px;
-    object-fit: cover;
+    height: 62px;
+    object-fit: contain;
+    padding: 4px;
   }
 
   .result-img-fallback {
-    display: none;
     width: 100%;
-    height: 65px;
+    height: 62px;
+    display: flex;
     align-items: center;
     justify-content: center;
     background: var(--surface-3);
@@ -493,7 +470,7 @@
 
   .result-name {
     font-size: 9px;
-    padding: 3px 4px;
+    padding: 2px 4px;
     text-align: center;
     overflow: hidden;
     text-overflow: ellipsis;
@@ -501,5 +478,23 @@
     width: 100%;
     color: var(--text-muted);
     background: var(--surface-2);
+  }
+
+  .result-source {
+    font-size: 8px;
+    text-transform: uppercase;
+    letter-spacing: 0.4px;
+    color: var(--text-muted);
+    opacity: 0.6;
+    padding-bottom: 2px;
+    width: 100%;
+    text-align: center;
+    background: var(--surface-2);
+  }
+
+  .search-empty {
+    margin-top: 10px;
+    font-size: 12px;
+    color: var(--text-muted);
   }
 </style>

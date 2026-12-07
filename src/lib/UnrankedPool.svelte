@@ -1,46 +1,38 @@
 <script>
-  import { onMount, onDestroy } from 'svelte'
   import TierItem from './TierItem.svelte'
   import { store } from './stores.svelte.js'
-  import { registerZone, unregisterZone } from './dropZoneRegistry.js'
+  import { registerZone, unregisterZone } from './drag/dropZoneRegistry.js'
+  import { resolveDropPoint } from './drag/dropTargets.js'
 
-  let { onDrop } = $props()
+  let { onDrop, onRename, onMoveBy, onMoveTierBy } = $props()
 
   let isDragOver = $state(false)
   let poolEl = $state(null)
 
-  onMount(() => {
-    registerZone('unranked', poolEl, 'unranked')
-  })
-
-  onDestroy(() => {
-    unregisterZone('unranked')
-  })
-
   $effect(() => {
-    if (poolEl) {
-      registerZone('unranked', poolEl, 'unranked')
-      return () => unregisterZone('unranked')
-    }
+    if (!poolEl) return
+    registerZone('unranked', poolEl, 'unranked')
+    return () => unregisterZone('unranked')
   })
 
   function handleDragOver(e) {
     e.preventDefault()
     e.dataTransfer.dropEffect = 'move'
-    isDragOver = true
+    const point = resolveDropPoint(e.clientX, e.clientY)
+    isDragOver = point?.id === 'unranked'
   }
 
-  function handleDragLeave() {
-    isDragOver = false
+  function handleDragLeave(e) {
+    if (!poolEl?.contains(e.relatedTarget)) isDragOver = false
   }
 
   function handleDrop(e) {
     e.preventDefault()
     isDragOver = false
     const itemId = e.dataTransfer.getData('text/plain')
-    if (itemId) {
-      store.moveItem(itemId, 'unranked')
-    }
+    if (!itemId) return
+    const point = resolveDropPoint(e.clientX, e.clientY)
+    onDrop?.(itemId, 'unranked', point?.id === 'unranked' ? point.index : undefined)
   }
 </script>
 
@@ -53,23 +45,31 @@
   ondragover={handleDragOver}
   ondragleave={handleDragLeave}
   ondrop={handleDrop}
+  role="group"
+  aria-label="Unranked items"
 >
   <div class="pool-header">
-    <h3>Unranked Items</h3>
-    <span class="pool-count">{store.unranked.length}</span>
+    <h3>Unranked <span class="pool-count">{store.unranked.length}</span></h3>
+    {#if store.unranked.length > 0}
+      <button class="pool-clear" onclick={() => store.clearUnranked()} title="Remove all unranked items">
+        Clear
+      </button>
+    {/if}
   </div>
-  <div class="pool-items">
+  <div class="pool-items" role="list">
     {#each store.unranked as item (item.id)}
       <TierItem
         {item}
         onRemove={(id) => store.removeItem(id)}
+        {onRename}
         {onDrop}
+        {onMoveBy}
+        {onMoveTierBy}
       />
     {/each}
     {#if store.unranked.length === 0}
       <div class="pool-empty">
-        Search for images above or type item names to add them here.
-        Then drag them into the tier rows below.
+        Search for images, add a name, or generate a list with AI — items land here first.
       </div>
     {/if}
   </div>
@@ -86,7 +86,7 @@
   }
 
   .unranked-pool.drag-over {
-    background: rgba(255,255,255,0.04);
+    background: rgba(255, 255, 255, 0.04);
     border-color: var(--accent);
   }
 
@@ -95,6 +95,7 @@
     align-items: center;
     justify-content: space-between;
     margin-bottom: 12px;
+    gap: 8px;
   }
 
   .pool-header h3 {
@@ -102,6 +103,9 @@
     font-size: 15px;
     font-weight: 600;
     color: var(--text);
+    display: flex;
+    align-items: center;
+    gap: 8px;
   }
 
   .pool-count {
@@ -111,6 +115,21 @@
     font-weight: 500;
     padding: 2px 8px;
     border-radius: 10px;
+  }
+
+  .pool-clear {
+    background: transparent;
+    border: 1px solid var(--border);
+    color: var(--text-muted);
+    font-size: 11px;
+    padding: 3px 8px;
+    border-radius: 4px;
+    cursor: pointer;
+  }
+
+  .pool-clear:hover {
+    color: var(--danger);
+    border-color: var(--danger);
   }
 
   .pool-items {
@@ -127,6 +146,7 @@
     padding: 16px;
     text-align: center;
     width: 100%;
-    opacity: 0.6;
+    opacity: 0.7;
+    line-height: 1.5;
   }
 </style>

@@ -9,7 +9,7 @@
   --surface-4: #2a3a5c;
   --border: #2a3a5c;
   --text: #e8e8f0;
-  --text-muted: #8888aa;
+  --text-muted: #8f8fb0;
   --accent: #6366f1;
   --accent-hover: #818cf8;
   --danger: #ef4444;
@@ -17,7 +17,9 @@
 
   /* Typography */
   --font-sans: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', system-ui, sans-serif;
-  --font-mono: 'JetBrains Mono', 'Fira Code', monospace;
+  --font-mono: 'JetBrains Mono', 'Fira Code', ui-monospace, monospace;
+
+  color-scheme: dark;
 }
 
 /* Reset */
@@ -31,6 +33,7 @@ html {
   font-family: var(--font-sans);
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
+  -webkit-text-size-adjust: 100%;
 }
 
 body {
@@ -38,10 +41,25 @@ body {
   color: var(--text);
   min-height: 100vh;
   line-height: 1.5;
+  overscroll-behavior-y: none;
+}
+
+body.is-dragging {
+  cursor: grabbing;
+  user-select: none;
 }
 
 #app {
   min-height: 100vh;
+}
+
+img {
+  display: block;
+  max-width: 100%;
+}
+
+button, input, select, textarea {
+  font-family: inherit;
 }
 
 /* Scrollbar styling */
@@ -66,7 +84,7 @@ body {
 /* Selection */
 ::selection {
   background: var(--accent);
-  color: white;
+  color: #fff;
 }
 
 /* Focus visible */
@@ -96,4 +114,11 @@ a:hover {
   clip: rect(0, 0, 0, 0);
   white-space: nowrap;
   border-width: 0;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+  }
 }
