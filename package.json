@@ -8,7 +8,8 @@
     "build": "vite build",
     "preview": "vite preview",
     "test": "node --test test/*.test.js",
-    "proxy": "node tools/cors-proxy.mjs"
+    "proxy": "node tools/cors-proxy.mjs",
+    "local": "npm run build && node tools/cors-proxy.mjs"
   },
   "devDependencies": {
     "@sveltejs/vite-plugin-svelte": "^7.2.0",

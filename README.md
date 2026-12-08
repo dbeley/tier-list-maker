@@ -55,14 +55,21 @@ Your key never leaves the browser: it is sent straight to the provider and kept 
 
 ### Using OpenCode Zen / Go anyway
 
+`opencode.ai` refuses browser requests, and browsers refuse to let an `https://` page reach
+`127.0.0.1` without a permission prompt. So serve the app locally instead — one command, page
+and API on the same origin, no key to type:
+
 ```bash
-npm run proxy
-# CORS proxy ready: http://127.0.0.1:8788/v1 -> https://opencode.ai/zen
+npm run local      # builds, then serves http://127.0.0.1:8788/
 ```
 
-In the app: **Generate with AI → Model & API key → Provider: OpenCode Zen**, then click
-**Use local proxy**. The proxy runs on your machine, forwards your key untouched, logs only
-status codes, and listens on `127.0.0.1` only.
+Then in the app: **Generate with AI → Provider: OpenCode Zen → Use local proxy**. The base URL
+becomes the same origin, and the proxy supplies your key from `$OPENCODE_API_KEY`,
+`$OPENCODE_GO_API_KEY`, `~/.hermes/.env` or the OpenCode CLI's `auth.json`. It is never printed
+and never sent anywhere except the provider.
+
+The proxy only answers the GitHub Pages origin and localhost, so another website cannot ride on
+your subscription, and it listens on `127.0.0.1` unless you pass `HOST=0.0.0.0`.
 
 ### No key at all
 

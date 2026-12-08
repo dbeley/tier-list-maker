@@ -73,8 +73,9 @@ export const LLM_PRESETS = [
     keyUrl: 'https://opencode.ai/auth',
     browserOk: false,
     note:
-      'opencode.ai does not allow browser requests (no CORS headers), so a static page cannot call it directly. ' +
-      'Run "npm run proxy" locally and use the base URL it prints instead.',
+      'opencode.ai refuses browser requests (no CORS headers), so this page cannot call it directly. ' +
+      'Run "npm run proxy" and open the 127.0.0.1 URL it prints: that serves this app and the API ' +
+      'on the same origin, using the key you already have locally.',
   },
   {
     id: 'custom',
@@ -86,6 +87,18 @@ export const LLM_PRESETS = [
 ]
 
 export const PROXY_BASE_URL = 'http://127.0.0.1:8788/v1'
+
+/**
+ * When the app itself is served by `npm run proxy` (local mode), the API lives on
+ * the same origin, so use a relative URL: no CORS, no mixed content, no
+ * local-network permission prompt.
+ */
+export function defaultProxyBaseUrl() {
+  if (typeof location !== 'undefined' && /^(localhost|127\.0\.0\.1|\[::1\])$/.test(location.hostname)) {
+    return `${location.origin}/v1`
+  }
+  return PROXY_BASE_URL
+}
 
 export function presetById(id) {
   return LLM_PRESETS.find((p) => p.id === id) || LLM_PRESETS[0]
@@ -109,8 +122,9 @@ export function describeError(err) {
   const msg = String(err.message || err)
   if (err instanceof TypeError || /failed to fetch|networkerror|load failed/i.test(msg)) {
     return (
-      'Network request blocked. The most common cause is CORS: this API does not accept ' +
-      'requests from a web page. Try another provider, or use "npm run proxy" for local/opencode endpoints.'
+      'Network request blocked. Either the API does not accept browser requests (CORS), or the browser ' +
+      'refused to reach a local address from this page. Easiest fix: run "npm run proxy" and open the ' +
+      'http://127.0.0.1:8788/ URL it prints — the app and the API are then on one origin.'
     )
   }
   if (/401|403/.test(msg)) return `Authentication failed (${msg}). Check the API key.`

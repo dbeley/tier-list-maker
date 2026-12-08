@@ -1,7 +1,7 @@
 <script>
   import { onMount } from 'svelte'
   import { store } from './stores.svelte.js'
-  import { generateItems, describeError, listModels, presetById, LLM_PRESETS, PROXY_BASE_URL, normalizeBaseUrl } from './api/llm.js'
+  import { generateItems, describeError, listModels, presetById, LLM_PRESETS, defaultProxyBaseUrl, normalizeBaseUrl } from './api/llm.js'
   import { parseItemList } from './api/llmParse.js'
   import { resolveImageForName, mapLimit } from './api/images.js'
 
@@ -33,6 +33,8 @@
 
   const preset = $derived(presetById(providerId))
   const selectedCount = $derived(proposals.filter((p) => p.included).length)
+  // local mode: the page is served by the proxy, so it can add the key itself
+  const isLocal = $derived(/^https?:\/\/(127\.0\.0\.1|localhost|\[::1\])(:\d+)?/i.test(baseUrl))
 
   // restore saved settings once, on mount
   onMount(() => {
@@ -395,11 +397,17 @@
                 {preset.note}
                 <button
                   class="btn btn-ghost btn-sm"
-                  onclick={() => { providerId = 'custom'; baseUrl = PROXY_BASE_URL; model = preset.modelHint; }}
+                  onclick={() => { providerId = 'custom'; baseUrl = defaultProxyBaseUrl(); model = preset.modelHint; }}
                 >
                   Use local proxy
                 </button>
               </div>
+            {/if}
+
+            {#if isLocal}
+              <p class="hint local-hint">
+                Local mode: the proxy adds your API key, so the field above can stay empty.
+              </p>
             {/if}
           </details>
         {:else}
@@ -629,6 +637,10 @@
 
   .hint a {
     color: var(--accent);
+  }
+
+  .local-hint {
+    color: #6ee7a8;
   }
 
   .notice {
